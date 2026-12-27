@@ -11,16 +11,16 @@ import requests
 logger = logging.getLogger(__name__)
 
 SEVERITY_EMOJI = {
-    "LOW":      "ℹ️",
-    "MEDIUM":   "⚠️",
-    "HIGH":     "🔴",
+    "LOW": "ℹ️",
+    "MEDIUM": "⚠️",
+    "HIGH": "🔴",
     "CRITICAL": "🚨",
 }
 
 SEVERITY_COLOR = {
-    "LOW":      "#36a64f",
-    "MEDIUM":   "#ff9800",
-    "HIGH":     "#e53935",
+    "LOW": "#36a64f",
+    "MEDIUM": "#ff9800",
+    "HIGH": "#e53935",
     "CRITICAL": "#b71c1c",
 }
 

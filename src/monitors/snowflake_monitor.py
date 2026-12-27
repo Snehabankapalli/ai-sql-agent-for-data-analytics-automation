@@ -13,10 +13,10 @@ import snowflake.connector
 logger = logging.getLogger(__name__)
 
 ALERT_THRESHOLDS = {
-    "null_spike_pct":      5.0,   # Alert if null rate increases by more than 5 percentage points
-    "volume_drop_pct":    30.0,   # Alert if row count drops more than 30% vs baseline
-    "volume_surge_pct":  200.0,   # Alert if row count surges more than 200% vs baseline
-    "duplicate_rate_pct":  1.0,   # Alert if duplicate rate exceeds 1%
+    "null_spike_pct": 5.0,   # Alert if null rate increases by more than 5 percentage points
+    "volume_drop_pct": 30.0,   # Alert if row count drops more than 30% vs baseline
+    "volume_surge_pct": 200.0,   # Alert if row count surges more than 200% vs baseline
+    "duplicate_rate_pct": 1.0,   # Alert if duplicate rate exceeds 1%
 }
 
 
@@ -39,11 +39,11 @@ class SnowflakeMonitor:
 
     def __init__(self, account: str, user: str, password: str, database: str, schema: str):
         self._conn_params = {
-            "account":   account,
-            "user":      user,
-            "password":  password,
-            "database":  database,
-            "schema":    schema,
+            "account": account,
+            "user": user,
+            "password": password,
+            "database": database,
+            "schema": schema,
         }
 
     def check_table(self, table: str, columns: list[str]) -> list[QualityAnomaly]:

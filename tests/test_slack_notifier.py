@@ -1,6 +1,6 @@
 """Tests for SlackNotifier — mocks requests.post."""
 
-import pytest
+import requests
 from unittest.mock import patch, MagicMock
 
 from src.tools.slack_notifier import SlackNotifier, SEVERITY_EMOJI, SEVERITY_COLOR
@@ -45,7 +45,7 @@ class TestSlackNotifierPipelineAlert:
 
     def test_returns_false_on_request_error(self, pipeline_context, diagnosis_high):
         with patch("requests.post") as mock_post:
-            mock_post.side_effect = Exception("connection refused")
+            mock_post.side_effect = requests.ConnectionError("connection refused")
             result = self.notifier.send_pipeline_alert(pipeline_context, diagnosis_high)
 
         assert result is False
@@ -92,7 +92,6 @@ class TestSlackNotifierDataQualityAlert:
 
     def test_returns_false_on_http_error(self, dq_context, diagnosis_high):
         with patch("requests.post") as mock_post:
-            import requests
             mock_post.return_value = MagicMock()
             mock_post.return_value.raise_for_status.side_effect = requests.RequestException("500")
             result = self.notifier.send_data_quality_alert(dq_context, diagnosis_high)

@@ -1,7 +1,5 @@
 """Tests for prompt templates — no API calls required."""
 
-import json
-import pytest
 
 from src.llm.prompts import build_diagnosis_prompt, build_data_quality_prompt
 
@@ -31,8 +29,6 @@ class TestBuildDiagnosisPrompt:
         assert "alert_score" in prompt
 
     def test_stack_trace_truncated_at_2000_chars(self):
-        from tests.conftest import *
-        import pytest
         ctx_dict = {
             "pipeline_name": "p",
             "task_name": "t",
@@ -52,7 +48,6 @@ class TestBuildDiagnosisPrompt:
         assert "X" * 2001 not in prompt
 
     def test_schema_diff_none_renders_empty_dict(self, pipeline_context):
-        from src.agent.diagnosis_engine import PipelineContext
         import dataclasses
         ctx = dataclasses.replace(pipeline_context, schema_diff=None)
         prompt = build_diagnosis_prompt(ctx)
