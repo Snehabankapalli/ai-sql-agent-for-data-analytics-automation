@@ -1,17 +1,15 @@
 """
 AI Data Pipeline Agent — main entrypoint.
-Polls Airflow, Glue, Snowflake, and dbt for failures and quality issues.
-Diagnoses using Claude API and routes to Slack or auto-heal.
+Polls Snowflake tables and sends qualifying diagnoses to Slack.
 """
 
 import logging
 import os
-import time
 from datetime import datetime
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 
-from src.agent.diagnosis_engine import DiagnosisEngine, PipelineContext, DataQualityContext
+from src.agent.diagnosis_engine import DiagnosisEngine, DataQualityContext
 from src.monitors.snowflake_monitor import SnowflakeMonitor
 from src.tools.slack_notifier import SlackNotifier
 
@@ -22,7 +20,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 60
-ALERT_SCORE_THRESHOLD = 60   # Only alert if score > this
+ALERT_SCORE_THRESHOLD = 60   # Alert at or above this score
 TABLES_TO_MONITOR = [
     ("STAGING.STG_CARD_TRANSACTIONS", ["merchant_id", "account_token", "amount_cents"]),
     ("STAGING.STG_CARD_AUTHORIZATIONS", ["authorization_code", "response_code"]),
@@ -44,14 +42,14 @@ def load_config() -> dict:
     return {
         "anthropic_api_key": os.environ["ANTHROPIC_API_KEY"],
         "snowflake": {
-            "account":  os.environ["SNOWFLAKE_ACCOUNT"],
-            "user":     os.environ["SNOWFLAKE_USER"],
+            "account": os.environ["SNOWFLAKE_ACCOUNT"],
+            "user": os.environ["SNOWFLAKE_USER"],
             "password": os.environ["SNOWFLAKE_PASSWORD"],
             "database": os.environ.get("SNOWFLAKE_DATABASE", "FINTECH_DB"),
-            "schema":   os.environ.get("SNOWFLAKE_SCHEMA", "STAGING"),
+            "schema": os.environ.get("SNOWFLAKE_SCHEMA", "STAGING"),
         },
         "slack_webhook": os.environ["SLACK_WEBHOOK_URL"],
-        "airflow_url":   os.environ.get("AIRFLOW_API_URL"),
+        "airflow_url": os.environ.get("AIRFLOW_API_URL"),
     }
 
 

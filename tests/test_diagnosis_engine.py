@@ -1,7 +1,6 @@
 """Tests for DiagnosisEngine — Claude API wrapper."""
 
 import json
-import pytest
 from unittest.mock import MagicMock, patch
 
 from src.agent.diagnosis_engine import (
@@ -10,7 +9,6 @@ from src.agent.diagnosis_engine import (
     Severity,
     Confidence,
     PipelineContext,
-    DataQualityContext,
 )
 
 

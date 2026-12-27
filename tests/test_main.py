@@ -94,7 +94,7 @@ class TestRunDataQualityChecks:
             deviation_pct=39.0,
             sample_rows=[],
         )
-        monitor.check_table.return_value = [anomaly]
+        monitor.check_table.side_effect = lambda table, columns: [anomaly] if table == anomaly.table else []
         engine.diagnose_data_quality_issue.return_value = Diagnosis(
             root_cause="vendor change",
             severity=Severity.HIGH,

@@ -1,7 +1,7 @@
 """Tests for SnowflakeMonitor — mocks snowflake.connector."""
 
 import pytest
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 
 from src.monitors.snowflake_monitor import SnowflakeMonitor, QualityAnomaly, ALERT_THRESHOLDS
 

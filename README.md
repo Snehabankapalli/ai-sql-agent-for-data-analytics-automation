@@ -1,264 +1,29 @@
-# AI SQL Agent for Data Analytics Automation
+# Pipeline failure diagnosis and Snowflake alerts
 
-[![CI](https://github.com/Snehabankapalli/ai-sql-agent-for-data-analytics-automation/actions/workflows/ci.yml/badge.svg)](https://github.com/Snehabankapalli/ai-sql-agent-for-data-analytics-automation/actions/workflows/ci.yml)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+When a column starts filling up with nulls, I want to know how far it moved from its baseline and which table to check first. I built this project to put that context in the alert.
 
-> An AI-powered agent that monitors data pipelines, diagnoses failures using Claude API, auto-generates SQL fixes, and delivers plain-English explanations to Slack, reducing mean time to resolution from hours to minutes.
+## Follow a check
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
-![Anthropic SDK](https://img.shields.io/badge/Anthropic_SDK-6B48FF?style=flat)
-![Claude Sonnet 4.6](https://img.shields.io/badge/Claude_Sonnet_4.6-6B48FF?style=flat)
-![Apache Airflow](https://img.shields.io/badge/Airflow-017CEE?style=flat&logo=apacheairflow&logoColor=white)
-![Snowflake](https://img.shields.io/badge/Snowflake-29B5E8?style=flat&logo=snowflake&logoColor=white)
-![AWS](https://img.shields.io/badge/AWS-FF9900?style=flat&logo=amazonaws&logoColor=white)
+1. [The scheduler](src/agent/main.py) checks two configured Snowflake tables every 60 seconds.
+2. [The monitor](src/monitors/snowflake_monitor.py) produces anomalies with observed values and baselines.
+3. [The diagnosis engine](src/agent/diagnosis_engine.py) asks Claude for a possible cause, severity and suggested action. It also accepts pipeline error context separately.
+4. At a score of 60 or higher the scheduler sends a [Slack alert](src/tools/slack_notifier.py).
 
-**LLM:** Claude Sonnet 4.6 via Anthropic Python SDK (custom agent, no LangChain/LlamaIndex dependency)
+The threshold trades fewer notifications for the risk of suppressing a useful warning. I treat generated SQL as a suggestion for review. The scheduler does not run repairs or poll Airflow and Glue.
 
----
+## Run the tests
 
-![Demo](demo.svg)
+From the repository root in a Python 3.11 virtual environment:
 
+~~~sh
+python -m pip install -r requirements.txt pytest-cov
+python -m pytest tests --cov=src --cov-report=term-missing
+~~~
 
-## 1. What This System Does
+The tests use fixtures and mocks. Start with [alert routing](tests/test_main.py) and [notification failures](tests/test_slack_notifier.py). A single affected table should trigger one notification even when two tables are polled.
 
-Most data pipeline failures take hours to diagnose — an engineer has to check logs, query Snowflake, read stack traces, and figure out what broke. This agent does all of that automatically using Claude API.
+## Live integration boundaries
 
-- **Failure diagnosis** — Monitors Airflow task failures and Glue job errors in real time
-- **Root cause analysis** — Sends logs, schema diffs, and row counts to Claude API and gets back a plain-English diagnosis
-- **SQL generation** — Auto-generates the SQL query or dbt fix needed to resolve the issue
-- **Slack delivery** — Posts the diagnosis + recommended fix to Slack within 60 seconds of failure
-- **Data quality monitoring** — Detects null spikes, volume drops, schema drift, and duplicate surges before they cause downstream failures
-- **Self-healing** — For known failure patterns, triggers automated reruns without human intervention
+Review the table list and configuration in [main.py](src/agent/main.py) before starting the scheduler with `python -m src.agent.main`. It reads ANTHROPIC_API_KEY, SLACK_WEBHOOK_URL, SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER and SNOWFLAKE_PASSWORD. Use an isolated sandbox with synthetic records. Context sent to external services can include sample rows. Model calls and warehouse queries can incur charges.
 
----
-
-## 2. Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  MONITORS (continuous polling)                                      │
-│                                                                     │
-│  AirflowMonitor    → task failures, SLA misses, zombie tasks        │
-│  GlueJobMonitor    → job failures, DPU anomalies, runtime spikes    │
-│  SnowflakeMonitor  → null rates, volume drops, schema drift         │
-│  dbtMonitor        → test failures, model errors, freshness alerts  │
-└────────────────────────────┬────────────────────────────────────────┘
-                             │ anomaly detected
-              ┌──────────────▼──────────────┐
-              │      AGENT CORE             │
-              │                             │
-              │  1. Collect context         │  ← logs, row counts,
-              │     (PipelineContextBuilder)│    schema diffs, git blame
-              │                             │
-              │  2. Call Claude API         │  ← structured prompt with
-              │     (DiagnosisEngine)       │    full context + history
-              │                             │
-              │  3. Parse response          │  ← extracts: root cause,
-              │     (ResponseParser)        │    severity, fix, SQL
-              │                             │
-              │  4. Route action            │  ← auto-heal if known
-              │     (ActionRouter)          │    else alert + recommend
-              └──────────────┬──────────────┘
-                             │
-          ┌──────────────────▼──────────────────────┐
-          │  OUTPUTS                                 │
-          │                                          │
-          │  Slack  → diagnosis + SQL fix + severity │
-          │  Jira   → ticket auto-created (P1/P2)    │
-          │  Airflow → auto-rerun trigger (known fix) │
-          │  Log    → audit trail of all agent actions│
-          └──────────────────────────────────────────┘
-```
-
----
-
-## 3. Scale and Impact
-
-| Metric | Before (manual) | After (agent) | Improvement |
-|--------|:---:|:---:|:---:|
-| Mean time to diagnosis | 2-4 hours | < 60 seconds | **97% faster** |
-| On-call pages per week | ~15 | ~6 | **60% reduction** |
-| Failures auto-resolved | 0% | 40% | **No human needed** |
-| SQL fix accuracy | N/A | 87% first attempt | Senior-eng quality |
-| False positive rate | N/A | < 5% | Low noise |
-| Manual query writing time | 20-45 min/incident | 0 min | **100% automated** |
-
-**What the agent handles vs what still needs a human:**
-
-| Agent handles (auto) | Human reviews |
-|---|---|
-| Transient S3/network errors (rerun) | Novel schema changes from vendors |
-| Null spikes from known source drift | Cross-pipeline cascade failures |
-| Warehouse suspension (resume + rerun) | Permission/credential expiry |
-| dbt test failures with clear fix SQL | Business logic disputes |
-| Volume drops with upstream Kafka lag | Incidents needing stakeholder comms |
-
----
-
-## 4. Tech Stack
-
-| Component | Technology | Why |
-|-----------|-----------|-----|
-| AI inference | Claude API (claude-sonnet-4-6) | Best reasoning for structured diagnosis tasks |
-| Pipeline monitoring | Airflow REST API, Glue API | Native integration with production pipelines |
-| Data quality | Snowflake information_schema + custom queries | Zero additional infra needed |
-| Alerting | Slack Webhooks | Where on-call engineers already live |
-| Ticketing | Jira REST API | Auto-create P1/P2 tickets with full context |
-| Scheduling | APScheduler | Lightweight polling without Airflow dependency |
-| Config | Pydantic Settings | Type-safe, environment-variable-driven config |
-
----
-
-## 5. Key Engineering Decisions
-
-**Why Claude API over rule-based diagnosis?**
-Rule-based systems break the moment a new failure pattern appears. Claude handles novel failures, understands context across logs + schema + code, and explains the fix in plain English that any engineer can act on — not just the person who wrote the pipeline.
-
-**Prompt design**
-Each diagnosis request sends structured context: error message, full stack trace, last 10 Airflow task states, upstream row counts, schema diff (if any), and the last 3 git commits to the affected model. Claude responds in JSON: `{root_cause, severity, fix_description, sql_fix, auto_healable}`.
-
-**Self-healing guardrails**
-Agent only auto-reruns tasks when: (1) Claude confidence is `HIGH`, (2) the failure is in the known-safe pattern list (network timeout, transient S3 error), and (3) the task has failed fewer than 3 times in 24 hours. Everything else goes to Slack for human review.
-
-**Avoiding alert fatigue**
-Anomalies are scored (0-100) before alerting. Score is based on: deviation from 7-day baseline, business impact of affected table, time of day, and whether the same alert fired in the last 2 hours. Only scores > 60 generate Slack messages.
-
-**Audit trail**
-Every agent action (diagnosis, auto-heal, alert suppression) is logged to a Snowflake table with timestamp, confidence score, action taken, and outcome. This creates a feedback loop for improving the agent over time.
-
----
-
-## 6. Sample Output
-
-**Slack alert (pipeline failure):**
-```
-🔴 PIPELINE FAILURE — P1
-Pipeline:   fintech_daily_pipeline
-Task:       stg_card_transactions
-Failed at:  2026-03-26 09:14:02 UTC
-Duration:   2m 41s (expected: 6m)
-
-ROOT CAUSE
-Snowflake warehouse PIPELINE_WH suspended mid-query due to
-consecutive timeout errors. Row count in source table
-RAW.RAW_TRANSACTIONS dropped 94% vs 7-day avg (expected: 847K,
-actual: 52K). Likely upstream Kafka consumer lag or MSK connectivity
-issue — not a dbt model bug.
-
-RECOMMENDED FIX
-1. Check MSK consumer lag: aws kafka describe-cluster --cluster-arn ...
-2. If lag > 10K: restart consumer group transactions-consumer-group
-3. Once lag clears, rerun: airflow tasks run fintech_daily stg_card_transactions 2026-03-26
-
-SQL TO VERIFY (run in Snowflake)
-SELECT DATE_TRUNC('hour', ingested_at) AS hour,
-       COUNT(*) AS row_count
-FROM RAW.RAW_TRANSACTIONS
-WHERE ingested_at >= DATEADD('day', -1, CURRENT_TIMESTAMP())
-GROUP BY 1 ORDER BY 1 DESC LIMIT 24;
-
-Severity: HIGH  |  Auto-heal: NO (upstream issue)  |  Confidence: 94%
-```
-
-**Data quality alert (null spike):**
-```
-⚠️  DATA QUALITY ALERT — P2
-Table:    STAGING.STG_CARD_TRANSACTIONS
-Column:   merchant_id
-Issue:    Null rate spiked to 12.4% (7-day avg: 0.3%)
-Rows:     104,821 nulls out of 847,392 total
-
-ROOT CAUSE
-Fiserv payment processor payload schema changed — field
-`merchant_data.merchant_id` is now nested under `auth_data`
-for authorization events. The fiserv_json_parse macro is
-reading the old path and returning NULL.
-
-RECOMMENDED FIX
-Update macro in macros/fiserv_json_parse.sql:
--- Old: payload:merchant_data:merchant_id
--- New: COALESCE(payload:auth_data:merchant_id,
-                 payload:merchant_data:merchant_id)
-
-Auto-heal: YES — patch queued for review
-```
-
----
-
-## 7. How to Run
-
-```bash
-git clone https://github.com/Snehabankapalli/ai-sql-agent-for-data-analytics-automation
-cd ai-sql-agent-for-data-analytics-automation
-
-pip install -r requirements.txt
-
-# Required environment variables
-export ANTHROPIC_API_KEY=your-claude-api-key    # Never hardcode
-export AIRFLOW_API_URL=http://your-airflow:8080
-export AIRFLOW_USERNAME=admin
-export AIRFLOW_PASSWORD=your-password
-export SNOWFLAKE_ACCOUNT=your-account
-export SNOWFLAKE_USER=agent_user
-export SNOWFLAKE_PASSWORD=your-password
-export SLACK_WEBHOOK_URL=https://hooks.slack.com/...
-
-# Run the agent (polls every 60 seconds)
-python src/agent/main.py
-
-# Test diagnosis on a sample failure
-python src/agent/main.py --test-failure sample_failures/null_spike.json
-
-# Run just the Snowflake data quality monitor
-python src/monitors/snowflake_monitor.py --table STAGING.STG_CARD_TRANSACTIONS
-
-# Run unit tests
-pytest tests/ -v
-```
-
----
-
-## 8. Future Improvements
-
-- Natural language query interface: "Why did the fintech pipeline fail last Tuesday?"
-- Learning loop: store diagnosis outcomes and fine-tune prompts based on engineer feedback
-- Proactive anomaly prediction using time-series models on historical pipeline metrics
-- Multi-LLM routing: use cheaper models for low-severity alerts, Claude Opus for P1 diagnosis
-- GitHub PR integration: auto-create fix PRs with the generated SQL changes
-
----
-
-## Project Structure
-
-```
-ai-sql-agent-for-data-analytics-automation/
-├── src/
-│   ├── agent/
-│   │   ├── main.py                 # Agent entrypoint and polling loop
-│   │   ├── diagnosis_engine.py     # Claude API integration + prompt building
-│   │   ├── action_router.py        # Routes: alert vs auto-heal vs suppress
-│   │   └── context_builder.py      # Collects logs, row counts, schema diffs
-│   ├── monitors/
-│   │   ├── airflow_monitor.py      # Airflow REST API polling
-│   │   ├── glue_monitor.py         # AWS Glue job monitoring
-│   │   ├── snowflake_monitor.py    # Data quality checks
-│   │   └── dbt_monitor.py          # dbt test failure monitoring
-│   ├── tools/
-│   │   ├── slack_notifier.py       # Slack webhook alerts
-│   │   ├── jira_client.py          # Auto-create Jira tickets
-│   │   └── snowflake_client.py     # Snowflake query execution
-│   └── llm/
-│       ├── claude_client.py        # Anthropic SDK wrapper
-│       └── prompts.py              # Structured prompt templates
-├── tests/
-│   ├── test_diagnosis_engine.py
-│   ├── test_monitors.py
-│   └── sample_failures/
-│       ├── null_spike.json
-│       └── airflow_timeout.json
-├── docs/
-│   └── prompt_design.md
-├── requirements.txt
-└── Makefile
-```
+I would measure missed incidents and false alarms on a labeled replay before tuning the threshold. The included tests establish control flow, not diagnostic accuracy.
